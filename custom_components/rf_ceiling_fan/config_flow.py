@@ -498,6 +498,38 @@ class RFCeilingFanConfigFlow(ConfigFlow, domain=DOMAIN):
         )
 
     # ------------------------------------------------------------------
+    # reconfigure: move a fan to another bridge (e.g. a replaced ESP32)
+    # ------------------------------------------------------------------
+    async def async_step_reconfigure(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        entry = self._get_reconfigure_entry()
+        bridges = self._bridges()
+        if not bridges:
+            return self.async_abort(reason="no_bridge")
+        if user_input is not None:
+            return self.async_update_reload_and_abort(
+                entry, data_updates={CONF_BRIDGE: user_input[CONF_BRIDGE]}
+            )
+        current = entry.data[CONF_BRIDGE]
+        return self.async_show_form(
+            step_id="reconfigure",
+            data_schema=vol.Schema(
+                {
+                    vol.Required(
+                        CONF_BRIDGE,
+                        default=current if current in bridges else bridges[0],
+                    ): SelectSelector(
+                        SelectSelectorConfig(
+                            options=bridges, mode=SelectSelectorMode.DROPDOWN
+                        )
+                    )
+                }
+            ),
+            description_placeholders={"fan": entry.title, "current": current},
+        )
+
+    # ------------------------------------------------------------------
     # save
     # ------------------------------------------------------------------
     async def async_step_finish(self, user_input=None) -> ConfigFlowResult:

@@ -1,0 +1,44 @@
+{
+  "entity": {
+    "button": {
+      "off": {
+        "default": "mdi:fan-off"
+      },
+      "on": {
+        "default": "mdi:fan"
+      },
+      "low": {
+        "default": "mdi:fan-speed-1"
+      },
+      "medium": {
+        "default": "mdi:fan-speed-2"
+      },
+      "high": {
+        "default": "mdi:fan-speed-3"
+      },
+      "dim": {
+        "default": "mdi:brightness-6"
+      },
+      "reverse": {
+        "default": "mdi:rotate-3d-variant"
+      },
+      "custom": {
+        "default": "mdi:remote"
+      }
+    },
+    "switch": {
+      "light_sync": {
+        "default": "mdi:sync"
+      },
+      "speed_low": {
+        "default": "mdi:fan-speed-1"
+      },
+      "speed_medium": {
+        "default": "mdi:fan-speed-2"
+      },
+      "speed_high": {
+        "default": "mdi:fan-speed-3"
+      }
+    }
+  }
+}

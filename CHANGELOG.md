@@ -4,6 +4,35 @@ All notable changes are recorded here. This project follows
 [Semantic Versioning](https://semver.org): MAJOR.MINOR.PATCH — a MAJOR bump
 breaks existing setups, MINOR adds features compatibly, PATCH fixes bugs.
 
+## [2.9.0] - 2026-12-12
+
+Brings the integration up to Home Assistant's **Gold** quality tier
+(self-assessed in `quality_scale.yaml`).
+
+### Added
+- **Reconfigure** a fan to move it to another bridge (e.g. a replaced ESP32);
+  learned keys are kept.
+- **Repairs:** one when a fan's bridge hasn't connected within 5 minutes of
+  loading, and one when a fan has its own transmit power but the bridge
+  firmware lacks `send_raw_power`. Both clear themselves.
+- **Download diagnostics** on each fan (pulse counts and bridge actions; the
+  RF codes themselves are left out).
+- A test suite (99% coverage) that runs in CI.
+- README sections on supported devices, functions, options, state updates,
+  examples, troubleshooting and removal.
+
+### Changed
+- A command sent while the bridge is disconnected now **fails with an error**
+  instead of being silently dropped, so automations show the failure.
+- A bridge outage is logged once, and its recovery once, instead of a full
+  error on every command.
+- Icons come from `icons.json`; the speed and Light Sync switches report the
+  switch device class.
+- For newly added fans, the buttons that duplicate the fan entity (Off, On,
+  Low, Medium, High) start disabled. Existing fans are unchanged.
+- Per-fan state is kept on the config entry (`runtime_data`).
+- Minimum Home Assistant version is now 2025.2.
+
 ## [2.8.0] - 2026-11-22
 
 ### Added

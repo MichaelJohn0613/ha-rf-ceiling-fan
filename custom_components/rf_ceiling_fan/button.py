@@ -3,30 +3,31 @@
 from __future__ import annotations
 
 from homeassistant.components.button import ButtonEntity
-from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.dispatcher import async_dispatcher_send
-from homeassistant.helpers.entity_platform import AddEntitiesCallback
+from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
-from . import async_send
+from . import RFCeilingFanConfigEntry, async_send
 from .const import COMMANDS, CONF_COMMANDS, CONF_LABELS, CUSTOM_PREFIX, signal_remote
 from .entity import RFCeilingFanEntity
 
-ICONS = {
-    "off": "mdi:fan-off",
-    "on": "mdi:fan",
-    "low": "mdi:fan-speed-1",
-    "medium": "mdi:fan-speed-2",
-    "high": "mdi:fan-speed-3",
-    "light": "mdi:ceiling-fan-light",
-    "dim": "mdi:brightness-6",
-    "reverse": "mdi:rotate-3d-variant",
-}
-CUSTOM_ICON = "mdi:remote"
+# Commands are queued and serialised per fan by the Sender.
+PARALLEL_UPDATES = 0
+
+# Keys the fan entity (and the per-speed switches) already cover. Their
+# buttons are kept for anyone who wants the raw key, but start disabled so a
+# new fan's device page isn't cluttered with duplicates.
+DUPLICATE_KEYS = {"off", "on", "low", "medium", "high"}
+
+# Translation key for user-named buttons: the name comes from the user, the
+# icon from icons.json.
+CUSTOM_KEY = "custom"
 
 
 async def async_setup_entry(
-    hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddEntitiesCallback
+    hass: HomeAssistant,
+    entry: RFCeilingFanConfigEntry,
+    async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
     learned = entry.data[CONF_COMMANDS]
     labels = entry.data.get(CONF_LABELS, {})
@@ -46,19 +47,24 @@ class RFRemoteButton(RFCeilingFanEntity, ButtonEntity):
     """Sends exactly what the matching remote key sends."""
 
     def __init__(
-        self, entry: ConfigEntry, command: str, label: str | None = None
+        self, entry: RFCeilingFanConfigEntry, command: str, label: str | None = None
     ) -> None:
         super().__init__(entry, f"button_{command}")
         self._command = command
         if command.startswith(CUSTOM_PREFIX):
-            # Custom buttons are named by the user, so no translation key.
-            self._attr_name = label or command[len(CUSTOM_PREFIX):].replace("_", " ").title()
-            self._attr_icon = CUSTOM_ICON
+            # Custom buttons are named by the user, so the name is not
+            # translated; the translation key only supplies the icon.
+            self._attr_translation_key = CUSTOM_KEY
+            self._attr_name = (
+                label or command[len(CUSTOM_PREFIX) :].replace("_", " ").title()
+            )
         else:
             self._attr_translation_key = command
-            self._attr_icon = ICONS[command]
+            self._attr_entity_registry_enabled_default = command not in DUPLICATE_KEYS
 
     async def async_press(self) -> None:
         async_send(self.hass, self._entry, self._command)
         # keep the fan entity in step
-        async_dispatcher_send(self.hass, signal_remote(self._entry.entry_id), self._command)
+        async_dispatcher_send(
+            self.hass, signal_remote(self._entry.entry_id), self._command
+        )

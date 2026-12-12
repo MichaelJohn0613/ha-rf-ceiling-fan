@@ -52,6 +52,11 @@ IDENTIFY_PASSES = 2     # sweeps of the frequency list before giving up
 SYNC_DEDUPE = 1.5       # seconds: one held press = one state change
 SEND_SETTLE = 0.25      # seconds of quiet after a transmission
 MAX_QUEUE = 4           # most commands allowed to wait for one fan
+BRIDGE_GRACE = 300      # seconds after setup before a missing bridge is a repair
+
+# Repair issue ids (suffixed with the config entry id)
+ISSUE_BRIDGE_MISSING = "bridge_missing"
+ISSUE_TX_POWER = "tx_power_unsupported"
 
 
 def signal_remote(entry_id: str) -> str:

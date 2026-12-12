@@ -5,27 +5,29 @@ from __future__ import annotations
 from typing import Any
 
 from homeassistant.components.fan import FanEntity, FanEntityFeature
-from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import STATE_ON
 from homeassistant.core import HomeAssistant, callback
-from homeassistant.helpers.dispatcher import (
-    async_dispatcher_connect,
-    async_dispatcher_send,
-)
-from homeassistant.helpers.entity_platform import AddEntitiesCallback
+from homeassistant.helpers.dispatcher import async_dispatcher_connect
+from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.restore_state import RestoreEntity
 from homeassistant.util.percentage import (
     ordered_list_item_to_percentage,
     percentage_to_ordered_list_item,
 )
 
-from . import async_send, get_hub
-from .const import CONF_COMMANDS, SPEED_COMMANDS, signal_fan, signal_remote
+from . import RFCeilingFanConfigEntry, async_send, async_set_fan_speed
+from .const import CONF_COMMANDS, SPEED_COMMANDS, signal_remote
 from .entity import RFCeilingFanEntity
+
+# Commands are queued and serialised per fan by the Sender, so entity calls
+# themselves never need limiting.
+PARALLEL_UPDATES = 0
 
 
 async def async_setup_entry(
-    hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddEntitiesCallback
+    hass: HomeAssistant,
+    entry: RFCeilingFanConfigEntry,
+    async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
     commands = entry.data[CONF_COMMANDS]
     speeds = [s for s in SPEED_COMMANDS if s in commands]
@@ -38,10 +40,12 @@ class RFCeilingFan(RFCeilingFanEntity, FanEntity, RestoreEntity):
 
     _attr_name = None  # the device name, e.g. "Kitchen"
     _attr_supported_features = (
-        FanEntityFeature.SET_SPEED | FanEntityFeature.TURN_ON | FanEntityFeature.TURN_OFF
+        FanEntityFeature.SET_SPEED
+        | FanEntityFeature.TURN_ON
+        | FanEntityFeature.TURN_OFF
     )
 
-    def __init__(self, entry: ConfigEntry, speeds: list[str]) -> None:
+    def __init__(self, entry: RFCeilingFanConfigEntry, speeds: list[str]) -> None:
         super().__init__(entry, "fan")
         self._speeds = speeds
         self._attr_speed_count = len(speeds)
@@ -84,11 +88,13 @@ class RFCeilingFan(RFCeilingFanEntity, FanEntity, RestoreEntity):
         else:
             self._last_speed = command
             self._attr_is_on = True
-            self._attr_percentage = ordered_list_item_to_percentage(self._speeds, command)
+            self._attr_percentage = ordered_list_item_to_percentage(
+                self._speeds, command
+            )
         # Publish the current speed so the per-speed switches can mirror it.
-        hub = get_hub(self.hass)
-        hub.fan_speed[self._entry.entry_id] = None if command == "off" else command
-        async_dispatcher_send(self.hass, signal_fan(self._entry.entry_id))
+        async_set_fan_speed(
+            self.hass, self._entry, None if command == "off" else command
+        )
 
     async def _do(self, command: str) -> None:
         async_send(self.hass, self._entry, command)
@@ -100,7 +106,10 @@ class RFCeilingFan(RFCeilingFanEntity, FanEntity, RestoreEntity):
         return self._attr_is_on
 
     async def async_turn_on(
-        self, percentage: int | None = None, preset_mode: str | None = None, **kwargs: Any
+        self,
+        percentage: int | None = None,
+        preset_mode: str | None = None,
+        **kwargs: Any,
     ) -> None:
         if percentage:
             await self.async_set_percentage(percentage)

@@ -7,6 +7,10 @@
         "data": {
           "name": "Fan name",
           "bridge": "RF bridge"
+        },
+        "data_description": {
+          "name": "Shown as the device name, e.g. Kitchen.",
+          "bridge": "The ESPHome RF bridge that sends and hears this fan's remote."
         }
       },
       "ready": {
@@ -23,6 +27,9 @@
         "description": "Pick the frequency if you know it (the FCC ID on the back of the remote can be looked up), or let the bridge search for it.",
         "data": {
           "frequency": "Frequency (MHz)"
+        },
+        "data_description": {
+          "frequency": "The radio frequency the remote uses. Choose the first option to have the bridge search for it."
         }
       },
       "scan_failed": {
@@ -63,6 +70,9 @@
         "description": "For Chungear E01BT-S remotes: pick the fan's 4-bit DIP switch code.",
         "data": {
           "dip": "Code"
+        },
+        "data_description": {
+          "dip": "The 4 DIP switches inside the remote's battery cover, read left to right (up = 1)."
         }
       },
       "extras": {
@@ -78,6 +88,9 @@
         "description": "What should this button be called? Use the name on the remote, for example Breeze, Timer, or Nightlight.",
         "data": {
           "label": "Button name"
+        },
+        "data_description": {
+          "label": "Becomes the button entity's name."
         }
       },
       "custom_failed": {
@@ -86,6 +99,16 @@
         "menu_options": {
           "capture_custom": "Try again",
           "extras": "Cancel this button"
+        }
+      },
+      "reconfigure": {
+        "title": "Change the RF bridge",
+        "description": "{fan} currently uses the bridge {current}. Choose the bridge it should use from now on - for example after replacing the ESP32. The learned buttons are kept.",
+        "data": {
+          "bridge": "RF bridge"
+        },
+        "data_description": {
+          "bridge": "The ESPHome RF bridge that sends and hears this fan's remote."
         }
       }
     },
@@ -97,7 +120,8 @@
     "abort": {
       "no_bridge": "No RF bridge found. Make sure the ESPHome Ceiling Fan Controller is online and running the bridge firmware.",
       "nothing_learned": "No buttons were learned, so nothing was added.",
-      "already_configured": "This remote is already set up as \"{other}\". If two fans answer to the same remote, change one remote's code (DIP switches) and its fan receiver, then add it again."
+      "already_configured": "This remote is already set up as \"{other}\". If two fans answer to the same remote, change one remote's code (DIP switches) and its fan receiver, then add it again.",
+      "reconfigure_successful": "The fan now uses the new bridge."
     }
   },
   "selector": {
@@ -132,6 +156,9 @@
       },
       "reverse": {
         "name": "Reverse"
+      },
+      "custom": {
+        "name": "Custom button"
       }
     },
     "light": {
@@ -166,6 +193,21 @@
           "tx_power": "-30 (weakest) to 11 (strongest). Try 0 or -10 for a fan in the same room as the bridge."
         }
       }
+    }
+  },
+  "exceptions": {
+    "bridge_unavailable": {
+      "message": "The RF bridge {bridge} is not connected to Home Assistant, so the command was not sent. Check that the bridge is powered and online in ESPHome."
+    }
+  },
+  "issues": {
+    "bridge_missing": {
+      "title": "RF bridge for {fan} not found",
+      "description": "The fan {fan} sends through the ESPHome device {bridge}, but that device has not connected to Home Assistant. Commands to this fan will fail until it does.\n\nCheck that the bridge is powered and shows as online under **Settings > Devices & services > ESPHome**. If it was replaced or renamed, open **RF Ceiling Fan**, select {fan}, and choose **Reconfigure** to pick the new bridge. This repair clears itself when the bridge connects."
+    },
+    "tx_power_unsupported": {
+      "title": "Bridge firmware too old for {fan}'s transmit power",
+      "description": "{fan} has its own transmit power set, but the bridge firmware has no `send_raw_power` action, so the bridge's default power is being used instead.\n\nFlash the bridge with the current `esphome/ceiling-fan-controller.yaml` from this integration's repository, or clear the fan's transmit power under **Configure**. This repair clears itself once either is done."
     }
   }
 }

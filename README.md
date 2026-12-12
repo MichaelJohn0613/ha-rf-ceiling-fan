@@ -174,7 +174,9 @@ Each fan becomes its own **device** with:
 - a **fan entity** (on/off plus the speeds you learned) — created when Off and at
   least one speed were learned;
 - **one button entity per learned key** except the light, custom buttons
-  included;
+  included. Buttons for keys the fan entity already covers (Off, On, Low,
+  Medium, High) are added **disabled** for new fans; enable any you want under
+  the device's entity list;
 - if the light key was learned, a **light entity** and a **Light Sync switch**;
 - if Off was learned, a **speed switch** per learned speed
   (`switch.<fan>_low` / `_medium` / `_high`).
@@ -193,6 +195,120 @@ Assistant can end up believing the light is on while the bulb is off. Set the
 Light Sync switch to match what the bulb is really doing — it corrects Home
 Assistant's assumption **without sending anything** to the fan.
 
+## Supported devices
+
+- **Works with:** ceiling fans (and fan/light combos) whose remote is **radio
+  (RF)** on one of the frequencies the integration searches and offers:
+  303.875, 304.25, 310, 315, 318, 390, 418 or 433.92 MHz. Fixed-code remotes
+  (the same signal every press, usually set with DIP switches) work.
+- **Recognized automatically:** Chungear E01BT-S (304.25 MHz) — every key is
+  set up from one press. Any other fixed-code remote is learned key by key.
+- **Does not work with:** infrared remotes; **rolling-code** remotes (a
+  different signal every press, such as some newer Bluetooth/RF combo
+  remotes); Wi-Fi or Bluetooth fans; remotes on other frequencies (such as
+  868/915 MHz), which the setup can't select.
+
+## Functions
+
+| Entity | What it does |
+|---|---|
+| Fan (`fan.<fan>`) | On/off and every learned speed. Plain turn-on uses the On key if learned, otherwise the last speed. |
+| Light (`light.<fan>_light`) | On/off via the remote's light toggle. |
+| Light Sync (`switch.<fan>_light_sync`) | Corrects HA's assumed light state; never transmits. |
+| Speed switches (`switch.<fan>_low` / `_medium` / `_high`) | One per learned speed, radio-button style — for voice assistants. |
+| Buttons (`button.<fan>_…`) | Send one remote key exactly as the remote does, custom keys included. |
+
+The integration registers no actions of its own; use the standard `fan.*`,
+`light.*`, `switch.*` and `button.press` actions.
+
+## Configuration options
+
+Set when adding a fan:
+
+| Setting | Meaning |
+|---|---|
+| Fan name | The device name; entity IDs are built from it. |
+| RF bridge | Only asked when more than one bridge is online: the ESPHome bridge that sends for this fan. |
+| Frequency | Found by the search, or picked by hand (or *find it for me*). |
+| DIP switch code | Only for the recognized Chungear remote, when entered by hand. |
+| Custom button names | One per extra key you learn. |
+
+Changeable later:
+
+- **Configure → Transmit power** (dBm, -30 to 11, empty = the bridge's
+  default). See *Per-fan power* above.
+- **Reconfigure → RF bridge** — move the fan to a different bridge, e.g. after
+  replacing the ESP32 or renaming the ESPHome device. Learned keys are kept.
+- To re-learn the remote, delete the fan and add it again.
+
+## How the state is updated
+
+Nothing is polled. The fan has no way to report back, so every entity is
+**assumed state**:
+
+- When Home Assistant sends a command, the entity changes to match straight
+  away.
+- When the real remote is pressed, the bridge hears it and the matching entity
+  follows within a fraction of a second (fans on the bridge's listening
+  frequency only — see *One frequency at a time*).
+- After a restart, the last known state is restored; nothing is transmitted.
+
+Commands for one fan are sent one at a time (each takes about a second on the
+radio). A newer speed replaces one still waiting, so dragging the slider only
+sends where you let go.
+
+## Use cases and examples
+
+- Turn fans on from a temperature sensor, presence, or a schedule.
+- Control a fan by voice through Alexa, Google, or Hue emulation using the
+  speed switches and light.
+- Keep using the wall remote — Home Assistant follows it.
+- Learn a fan's extra keys (breeze, timer) and use them in scenes.
+
+Turn the bedroom fan to low when the room gets warm at night:
+
+```yaml
+triggers:
+  - trigger: numeric_state
+    entity_id: sensor.bedroom_temperature
+    above: 74
+conditions:
+  - condition: time
+    after: "21:00:00"
+    before: "07:00:00"
+actions:
+  - action: fan.set_percentage
+    target:
+      entity_id: fan.bedroom
+    data:
+      percentage: 33
+```
+
+Turn the fan and its light off when everyone leaves:
+
+```yaml
+triggers:
+  - trigger: state
+    entity_id: zone.home
+    to: "0"
+actions:
+  - action: fan.turn_off
+    target:
+      entity_id: fan.kitchen
+  - action: light.turn_off
+    target:
+      entity_id: light.kitchen_light
+```
+
+Press a custom key:
+
+```yaml
+actions:
+  - action: button.press
+    target:
+      entity_id: button.kitchen_breeze
+```
+
 ---
 
 ## Notes & limits
@@ -208,6 +324,12 @@ Assistant's assumption **without sending anything** to the fan.
 - **Assumed state.** This is a one-way transmitter; Home Assistant reflects the
   last command sent or heard, not a reading from the fan. If the light gets out
   of step, fix it with the Light Sync switch.
+- **Entities stay available when the bridge is offline.** They are assumed
+  state, so they don't go *unavailable*; instead, a command sent while the
+  bridge is disconnected fails with an error, and a repair appears if the
+  bridge stays away (see Troubleshooting).
+- **The light's dim key** is a button (one press = one dim step); there is no
+  brightness slider, because the remote gives no level to set.
 
 ## Troubleshooting
 
@@ -223,6 +345,39 @@ Assistant's assumption **without sending anything** to the fan.
 - **Commands fire but the fan ignores them.** Make sure only one fan is on each
   remote code, and that the bridge is within range — a short whip on a
   mismatched-band board loses range, so a matched antenna helps.
+  A fan in the same room as the bridge may be overloaded — lower its
+  **Transmit power**.
+- **"The RF bridge … is not connected" error.** The ESPHome bridge is offline
+  or was renamed. Check it under **Settings → Devices & services → ESPHome**.
+- **Repair: "RF bridge for … not found".** Raised when the bridge hasn't
+  connected within 5 minutes of the fan loading. Bring the bridge back online,
+  or use **Reconfigure** on the fan to choose its new bridge; the repair
+  clears itself.
+- **Repair: "Bridge firmware too old for … transmit power".** Reflash the
+  bridge with the current `esphome/ceiling-fan-controller.yaml`, or clear the
+  fan's transmit power.
+- **The light shows on when it's off (or the reverse).** Flip **Light Sync** to
+  match the bulb.
+- **Reporting a problem.** On the fan's device page choose **⋮ → Download
+  diagnostics** and attach the file. It lists what was learned (pulse counts,
+  not the codes themselves) and which bridge actions exist. For more detail add
+  this to `configuration.yaml` and restart:
+
+  ```yaml
+  logger:
+    logs:
+      custom_components.rf_ceiling_fan: debug
+  ```
+
+## Removing a fan or the integration
+
+1. **Settings → Devices & services → RF Ceiling Fan**, then on each fan choose
+   **⋮ → Delete**. Its device and entities go with it.
+2. To remove the integration itself, delete it in the Marketplace / HACS (or
+   delete `/config/custom_components/rf_ceiling_fan/`) and restart Home
+   Assistant.
+3. The bridge can then be removed from the ESPHome integration if nothing else
+   uses it.
 
 ## Publishing / getting into the Marketplace catalog
 

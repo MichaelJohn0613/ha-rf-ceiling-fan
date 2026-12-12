@@ -1,40 +1,38 @@
-"""Light-sync switch: corrects HA's assumed light state without sending RF.
+"""Switches: light sync (a correction, never transmits) and one per speed.
 
 The fan's light is a single toggle with no feedback, so HA can only guess its
 on/off and may end up inverted (it guesses "on" while the bulb is off). A
 toggle can never un-invert itself - every press flips the bulb and the guess
-together. This switch is the correction: set it to match what the bulb is
-actually doing and the guess realigns, with no command sent to the fan. It
-mirrors the light's state and is exposed to voice assistants, so the fix is
-one tap (or "turn on/off ... Light Sync") in Home Assistant or Alexa.
+together. The light-sync switch is the correction: set it to match what the
+bulb is actually doing and the guess realigns, with no command sent to the
+fan. It mirrors the light's state and is exposed to voice assistants, so the
+fix is one tap (or "turn on/off ... Light Sync") in Home Assistant or Alexa.
 """
 
 from __future__ import annotations
 
 from typing import Any
 
-from homeassistant.components.switch import SwitchEntity
-from homeassistant.config_entries import ConfigEntry
+from homeassistant.components.switch import SwitchDeviceClass, SwitchEntity
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.dispatcher import (
     async_dispatcher_connect,
     async_dispatcher_send,
 )
-from homeassistant.helpers.entity_platform import AddEntitiesCallback
+from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
-from . import async_send, get_hub
+from . import RFCeilingFanConfigEntry, async_send, async_set_light
 from .const import CONF_COMMANDS, SPEED_COMMANDS, signal_fan, signal_light, signal_remote
 from .entity import RFCeilingFanEntity
 
-SPEED_ICONS = {
-    "low": "mdi:fan-speed-1",
-    "medium": "mdi:fan-speed-2",
-    "high": "mdi:fan-speed-3",
-}
+# Commands are queued and serialised per fan by the Sender.
+PARALLEL_UPDATES = 0
 
 
 async def async_setup_entry(
-    hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddEntitiesCallback
+    hass: HomeAssistant,
+    entry: RFCeilingFanConfigEntry,
+    async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
     commands = entry.data[CONF_COMMANDS]
     entities: list[RFCeilingFanEntity] = []
@@ -45,9 +43,11 @@ async def async_setup_entry(
     # dimmable light and makes Alexa announce an error). They behave like radio
     # buttons: turning one on selects that speed; turning one off stops the fan.
     if "off" in commands:
-        for speed in SPEED_COMMANDS:
-            if speed in commands:
-                entities.append(RFCeilingFanSpeedSwitch(entry, speed))
+        entities.extend(
+            RFCeilingFanSpeedSwitch(entry, speed)
+            for speed in SPEED_COMMANDS
+            if speed in commands
+        )
     async_add_entities(entities)
 
 
@@ -55,9 +55,12 @@ class RFCeilingFanLightSync(RFCeilingFanEntity, SwitchEntity):
     """Sets HA's assumed light state to match reality. Never transmits RF."""
 
     _attr_translation_key = "light_sync"
-    _attr_icon = "mdi:sync"
+    # Deliberately no entity category: a categorised entity is not exposed to
+    # voice assistants by default, and saying "turn on ... Light Sync" to
+    # Alexa is how this correction is meant to be used.
+    _attr_device_class = SwitchDeviceClass.SWITCH
 
-    def __init__(self, entry: ConfigEntry) -> None:
+    def __init__(self, entry: RFCeilingFanConfigEntry) -> None:
         super().__init__(entry, "light_sync")
 
     async def async_added_to_hass(self) -> None:
@@ -70,24 +73,25 @@ class RFCeilingFanLightSync(RFCeilingFanEntity, SwitchEntity):
 
     @property
     def is_on(self) -> bool:
-        return get_hub(self.hass).light_state.get(self._entry.entry_id, False)
+        return self._entry.runtime_data.light_on
 
     async def async_turn_on(self, **kwargs: Any) -> None:
         # Correct the belief to "on" - no command goes to the fan.
-        get_hub(self.hass).set_light(self._entry.entry_id, True)
+        async_set_light(self.hass, self._entry, True)
 
     async def async_turn_off(self, **kwargs: Any) -> None:
-        get_hub(self.hass).set_light(self._entry.entry_id, False)
+        async_set_light(self.hass, self._entry, False)
 
 
 class RFCeilingFanSpeedSwitch(RFCeilingFanEntity, SwitchEntity):
     """One learned speed as a plain on/off switch (radio-button style)."""
 
-    def __init__(self, entry: ConfigEntry, speed: str) -> None:
+    _attr_device_class = SwitchDeviceClass.SWITCH
+
+    def __init__(self, entry: RFCeilingFanConfigEntry, speed: str) -> None:
         super().__init__(entry, f"speed_{speed}")
         self._speed = speed
         self._attr_translation_key = f"speed_{speed}"
-        self._attr_icon = SPEED_ICONS.get(speed)
 
     async def async_added_to_hass(self) -> None:
         await super().async_added_to_hass()
@@ -99,7 +103,7 @@ class RFCeilingFanSpeedSwitch(RFCeilingFanEntity, SwitchEntity):
 
     @property
     def is_on(self) -> bool:
-        return get_hub(self.hass).fan_speed.get(self._entry.entry_id) == self._speed
+        return self._entry.runtime_data.fan_speed == self._speed
 
     async def async_turn_on(self, **kwargs: Any) -> None:
         # Select this speed: send it and let the fan apply it (which updates
